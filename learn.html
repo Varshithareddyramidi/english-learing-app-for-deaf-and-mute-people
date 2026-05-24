@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ISL Learning App - Learn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <a href="index.html">Home</a>
+    <a href="learn.html" class="active">Learn</a>
+    <a href="quiz.html">Quiz</a>
+    <a href="gesture.html">Gesture</a>
+    <button id="darkToggle" title="Toggle Dark Mode">🌙</button>
+  </nav>
+
+  <div class="container">
+    <h2 class="page-title">Learn Indian Sign Language</h2>
+
+    <div class="category-buttons btn-group">
+      <button class="btn-primary" onclick="startLearning('alphabets')">Learn Alphabets</button>
+      <button class="btn-primary" onclick="startLearning('phrases')">Learn Phrases</button>
+    </div>
+
+    <div class="content-card" id="lessonContainer" style="display:none;">
+      <h3 id="signLabel" style="font-size: 2rem;"></h3>
+      
+      <div style="display: flex; justify-content: center; margin: 1.5rem 0;">
+        <video id="signVideo" width="240" autoplay loop muted style="display:none;"></video>
+        <img id="signImage" src="" alt="Sign Animation" width="240">
+      </div>
+
+      <div class="btn-group" style="margin-top: 1.5rem;">
+        <button class="btn-secondary" onclick="prevSign()">Previous</button>
+        <button class="btn-secondary" onclick="nextSign()">Next</button>
+        <button class="btn-secondary" onclick="backToMenu()">Back</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

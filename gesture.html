@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Live ISL Prediction (Residual MLP)</title>
+  <link rel="stylesheet" href="style.css">
+  
+  <!-- MediaPipe dependencies for client side inference -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+<nav>
+  <a href="index.html">Home</a>
+  <a href="learn.html">Learn</a>
+  <a href="quiz.html">Quiz</a>
+  <a href="gesture.html" class="active">Gesture</a>
+  <button id="darkToggle" title="Toggle Dark Mode">🌙</button>
+</nav>
+
+<div class="container">
+  <h2 class="page-title">Live AI Recognition (Robust)</h2>
+
+  <div class="content-card" style="max-width: 700px;">
+    <!-- Main Video and Skeleton canvas stacked on each other -->
+    <div style="position: relative; width: 100%; height: 360px;">
+        <video id="video" autoplay muted playsinline style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 16px; background: #000; box-shadow: 0 10px 30px rgba(0,0,0,0.2); transform: scaleX(-1);"></video>
+        <canvas id="output_canvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 16px; z-index: 10;"></canvas>
+    </div>
+
+    <div class="prediction-box">
+      <div id="pred">Prediction: —</div>
+      <div id="conf">Confidence: —</div>
+      <div id="topk"></div>
+    </div>
+
+    <div class="btn-group">
+      <button class="btn-primary" id="startBtn">▶️ Start Camera</button>
+      <button class="btn-secondary" id="stopBtn">⏹️ Stop</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const BACKEND = "http://127.0.0.1:5000";
+
+  const videoElement = document.getElementById('video');
+  const canvasElement = document.getElementById('output_canvas');
+  const canvasCtx = canvasElement.getContext('2d');
+  
+  const predEl = document.getElementById('pred');
+  const confEl = document.getElementById('conf');
+  const topkEl = document.getElementById('topk');
+
+  let activeCamera = null;
+  let predictionInterval = null;
+  let latestLandmarks = null;
+
+  // Initialize MediaPipe Hands
+  const hands = new Hands({locateFile: (file) => {
+    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+  }});
+  hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  });
+
+  hands.onResults(onResults);
+
+  function onResults(results) {
+    // Resize canvas if needed
+    if (canvasElement.width !== videoElement.videoWidth) {
+      canvasElement.width = videoElement.videoWidth;
+      canvasElement.height = videoElement.videoHeight;
+    }
+
+    canvasCtx.save();
+    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+    
+    // Draw mirrored to match the UI video element transforming
+    canvasCtx.translate(canvasElement.width, 0);
+    canvasCtx.scale(-1, 1);
+
+    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+      let leftHand = Array(21).fill([0.0, 0.0, 0.0]);
+      let rightHand = Array(21).fill([0.0, 0.0, 0.0]);
+      
+      for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+        const hand = results.multiHandLandmarks[i];
+        const handedness = results.multiHandedness[i].label; // 'Left' or 'Right'
+        const pts = hand.map(lm => [lm.x, lm.y, lm.z]);
+        
+        if (handedness === 'Left') {
+          leftHand = pts;
+        } else if (handedness === 'Right') {
+          rightHand = pts;
+        }
+
+        drawConnectors(canvasCtx, hand, HAND_CONNECTIONS, {color: '#4f46e5', lineWidth: 4});
+        drawLandmarks(canvasCtx, hand, {color: '#10b981', lineWidth: 2, radius: 4});
+      }
+
+      latestLandmarks = leftHand.concat(rightHand);
+      
+      if (predEl.textContent === "Place a gesture") {
+          predEl.textContent = "Prediction: —";
+      }
+
+    } else {
+        latestLandmarks = null;
+        predEl.textContent = "Place a gesture";
+        confEl.textContent = "Confidence: —";
+        topkEl.innerHTML = "";
+    }
+    canvasCtx.restore();
+  }
+
+  async function startCamera() {
+    try {
+      activeCamera = new Camera(videoElement, {
+        onFrame: async () => {
+          await hands.send({image: videoElement});
+        },
+        width: 640,
+        height: 360
+      });
+      activeCamera.start();
+      
+      // Check the backend exactly 3 times a second with whatever the latest coords are
+      predictionInterval = setInterval(sendToBackend, 330);
+      console.log("▶️ Tracking Hands");
+    } catch (e) {
+      alert("Camera error: " + e.message);
+    }
+  }
+
+  function stopCamera() {
+    if (predictionInterval) { clearInterval(predictionInterval); predictionInterval = null; }
+    if (activeCamera) { activeCamera.stop(); activeCamera = null; }
+    videoElement.style.backgroundImage = "none";
+    predEl.textContent = "Prediction: —";
+    confEl.textContent = "Confidence: —";
+    topkEl.innerHTML = "";
+    
+    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  }
+
+  async function sendToBackend() {
+    if (!latestLandmarks) return; 
+
+    try {
+      const res = await fetch(`${BACKEND}/predict_mlp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // We only send the 42 (x,y,z) coordinate arrays, making it lightening fast!
+        body: JSON.stringify({ landmarks: latestLandmarks })
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const out = await res.json();
+      
+      if(out.error) {
+           confEl.textContent = out.error;
+           return;
+      }
+
+      predEl.textContent = `Prediction: ${out.label ?? "—"}`;
+      confEl.textContent = `Confidence: ${out.confidence?.toFixed(2) ?? "—"}`;
+      topkEl.innerHTML = out.topk ? `<small>Top-5: ${
+        out.topk.map(([k,p]) => `${k} (${(+p).toFixed(2)})`).join(", ")
+      }</small>` : "";
+    } catch (err) {
+      console.warn("Predict failed:", err);
+    }
+  }
+
+  document.getElementById('startBtn').addEventListener('click', startCamera);
+  document.getElementById('stopBtn').addEventListener('click', stopCamera);
+</script>
+<script src="script.js"></script>
+</body>
+</html>

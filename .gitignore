@@ -1,0 +1,42 @@
+# Virtual Environment
+venv/
+env/
+.env
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Large Model Files
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.pkl
+
+# Archives & Compressed Files
+*.zip
+*.tar
+*.tar.gz
+*.rar
+
+# Logs
+*.log
+logs/
+
+# Dataset files (if any)
+*.csv
+*.npy
+*.npz
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Assets (if large media files are inside)
+# assets/    ← Uncomment this line if assets/ folder has large files
